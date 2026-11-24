@@ -18,6 +18,21 @@ os.makedirs(out, exist_ok=True)
 nlp = spacy.load(model_dir, disable=DISABLE)
 ner = nlp.get_pipe("ner")
 m = ner.model
+cfg = nlp.config["components"]["ner"]
+t2v = cfg["model"].get("tok2vec", {})
+attrs = t2v.get("embed", {}).get("attrs", [])
+checks = {
+    "the ner factory is not the greedy 'ner'": cfg["factory"] != "ner",
+    "the ner model is not spacy.TransitionBasedParser": not cfg["model"]["@architectures"].startswith("spacy.TransitionBasedParser."),
+    "the ner model has use_upper = false": not cfg["model"].get("use_upper", True),
+    "the ner model has no own spacy.Tok2Vec (listener or transformer)": not t2v.get("@architectures", "").startswith("spacy.Tok2Vec."),
+    "the embedding is not spacy.MultiHashEmbed": not t2v.get("embed", {}).get("@architectures", "").startswith("spacy.MultiHashEmbed."),
+    "the encoder is not spacy.MaxoutWindowEncoder": not t2v.get("encode", {}).get("@architectures", "").startswith("spacy.MaxoutWindowEncoder."),
+    f"embedding attrs {attrs} are not a subset of NORM, PREFIX, SUFFIX, SHAPE": not set(attrs) <= {"NORM", "PREFIX", "SUFFIX", "SHAPE"},
+}
+for why, bad in checks.items():
+    if bad:
+        sys.exit(f"{model_dir}: unsupported, {why}")
 idx = {}
 
 
@@ -76,7 +91,7 @@ for orth, toks in nlp.tokenizer.rules.items():
         special[orth] = t.get(NORM, t.get("NORM"))
 mv = ner.moves
 moves = [mv.get_class_name(i) for i in range(mv.n_moves)]
-json.dump({"arrays": idx, "seeds": seeds, "moves": moves, "lex_norm_hashed": lex_norm, "base_norms": BASE_NORMS, "special_norms": special, "symbols": {k: v for k, v in IDS.items() if k}}, open(f"{out}/index.json", "w"), ensure_ascii=False)
+json.dump({"format": 2, "arrays": idx, "attrs": attrs, "seeds": seeds, "moves": moves, "lex_norm_hashed": lex_norm, "base_norms": BASE_NORMS, "special_norms": special, "symbols": {k: v for k, v in IDS.items() if k}}, open(f"{out}/index.json", "w"), ensure_ascii=False)
 print(json.dumps(idx), seeds, len(lex_norm), len(special))
 
 
