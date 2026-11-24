@@ -6,7 +6,7 @@ const NF: usize = 3;
 
 use std::path::Path;
 
-type Error = Box<dyn std::error::Error + Send + Sync>;
+use crate::Error;
 
 // A memory-mapped little-endian .npy array and the byte offset of its data.
 struct Npy(memmap2::Mmap, usize);
@@ -268,7 +268,7 @@ impl Model {
             })
             .collect::<Result<Vec<_>, Error>>()?;
         Ok(Model {
-            tokenizer: crate::Tokenizer::load(&dir.join("tokenizer.json").to_string_lossy())?,
+            tokenizer: crate::Tokenizer::load(dir.join("tokenizer.json"))?,
             embeds,
             vectors,
             layers,
@@ -417,6 +417,20 @@ impl Model {
         let mut pre = vec![0f32; nt * NF * no * lp];
         matmul(self.lower_w.get(), &proj, nt, nh, NF * no * lp, &mut pre);
         pre
+    }
+
+    /// Finds the entities in a text.
+    pub fn entities(&self, text: &str) -> Vec<crate::Entity> {
+        let toks = self.tokenizer.tokenize(text);
+        let words: Vec<&str> = toks.iter().map(|t| t.text).collect();
+        self.ner(&words)
+            .into_iter()
+            .map(|(s, e, label)| crate::Entity {
+                start: toks[s].start,
+                end: toks[e - 1].end,
+                label,
+            })
+            .collect()
     }
 
     /// Finds entities in pre-tokenized text and returns them as token index ranges with their labels.

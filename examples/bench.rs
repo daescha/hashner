@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use hashner::model::Model;
+use hashner::Model;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -27,8 +27,7 @@ fn main() {
         let t0 = Instant::now();
         for _ in 0..reps {
             for t in &texts {
-                let toks = m.tokenizer.tokenize(t);
-                std::hint::black_box(m.ner(&toks.iter().map(|t| t.text).collect::<Vec<_>>()));
+                std::hint::black_box(m.entities(t));
             }
         }
         let el = t0.elapsed().as_secs_f64() * 1000.0 / n;

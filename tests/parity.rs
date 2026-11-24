@@ -1,4 +1,4 @@
-use hashner::model::Model;
+use hashner::{Entity, Model};
 
 // Needs NER_RS_MODEL (export.py output) and NER_RS_REFERENCE (reference.py output); skips without them.
 #[test]
@@ -61,11 +61,10 @@ fn matches_spacy_from_text() {
                 (want_toks[s].1, char_end(want_toks[e2 - 1]), e[2].as_str().unwrap().to_string())
             })
             .collect();
-        let words: Vec<&str> = toks.iter().map(|t| t.text).collect();
         let got: Vec<_> = m
-            .ner(&words)
+            .entities(text)
             .into_iter()
-            .map(|(s, e, l)| (toks[s].start, toks[e - 1].end, l))
+            .map(|Entity { start, end, label }| (start, end, label))
             .collect();
         if got != want {
             ent_diffs += 1;
@@ -79,4 +78,10 @@ fn matches_spacy_from_text() {
         docs.len() - ent_diffs
     );
     assert_eq!((tok_diffs, ent_diffs), (0, 0));
+}
+
+#[test]
+fn load_names_the_missing_file() {
+    let e = Model::load("/nonexistent").err().unwrap();
+    assert!(e.to_string().starts_with("/nonexistent/index.json: "), "{e}");
 }

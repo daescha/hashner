@@ -1,22 +1,54 @@
+//! Runs spaCy v3 CNN named-entity models without Python, with the same tokens and entities as spaCy.
 pub mod model;
+
+use std::path::Path;
 
 use fancy_regex::Regex;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-type Error = Box<dyn std::error::Error + Send + Sync>;
+pub use model::Model;
+
 type Span = (usize, usize);
 
+/// An error from loading a tokenizer or model export; the message names the file and the problem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error(String);
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<String> for Error {
+    fn from(s: String) -> Error {
+        Error(s)
+    }
+}
+
+/// A named entity; `start` and `end` are char offsets into the text, as spaCy's `start_char` and `end_char`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Entity {
+    pub start: usize,
+    pub end: usize,
+    pub label: String,
+}
+
+/// A token; `start` and `end` are char offsets into the text and `text` is the token's slice of it.
 pub struct Tok<'a> {
     pub start: usize,
     pub end: usize,
     pub text: &'a str,
 }
 
-// Python's str.isspace, which spaCy's tokenizer and Token.is_space use.
+/// Python's `str.isspace`, which spaCy's tokenizer and `Token.is_space` use.
 pub fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
+/// A tokenizer regex as export.py writes it: the exact pattern and a looser prefilter.
 #[derive(serde::Deserialize)]
 pub struct Pattern {
     pub exact: String,
@@ -32,8 +64,8 @@ struct Pat {
 impl Pat {
     fn new(p: &Pattern) -> Result<Pat, Error> {
         Ok(Pat {
-            exact: Regex::new(&p.exact)?,
-            loose: regex::Regex::new(&p.loose)?,
+            exact: Regex::new(&p.exact).map_err(|e| format!("tokenizer pattern: {e}"))?,
+            loose: regex::Regex::new(&p.loose).map_err(|e| format!("tokenizer pattern: {e}"))?,
         })
     }
 
@@ -42,6 +74,7 @@ impl Pat {
     }
 }
 
+/// The contents of tokenizer.json: affix and URL patterns plus the special-case rules.
 #[derive(serde::Deserialize)]
 pub struct Rules {
     pub prefix: Pattern,
@@ -51,7 +84,7 @@ pub struct Rules {
     pub rules: FxHashMap<String, Vec<String>>,
 }
 
-// spaCy's Tokenizer with the rules export.py writes to tokenizer.json; spans are byte ranges until tokenize returns.
+/// spaCy's tokenizer with the rules export.py writes to tokenizer.json; spans are byte ranges until tokenize returns.
 pub struct Tokenizer {
     prefix: Pat,
     suffix: Pat,
@@ -62,10 +95,14 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub fn load(path: &str) -> Result<Tokenizer, Error> {
-        Tokenizer::new(serde_json::from_slice(&std::fs::read(path)?)?)
+    /// Loads the tokenizer.json that export.py writes.
+    pub fn load(path: impl AsRef<Path>) -> Result<Tokenizer, Error> {
+        let path = path.as_ref();
+        let err = |e: &dyn std::fmt::Display| Error(format!("{}: {e}", path.display()));
+        Tokenizer::new(serde_json::from_slice(&std::fs::read(path).map_err(|e| err(&e))?).map_err(|e| err(&e))?)
     }
 
+    /// Builds a tokenizer from parsed rules.
     pub fn new(r: Rules) -> Result<Tokenizer, Error> {
         let mut t = Tokenizer {
             prefix: Pat::new(&r.prefix)?,
@@ -88,6 +125,7 @@ impl Tokenizer {
         Ok(t)
     }
 
+    /// Splits text into spaCy's tokens.
     pub fn tokenize<'a>(&self, text: &'a str) -> Vec<Tok<'a>> {
         let spans = self.apply_special_cases(text, self.tokenize_affixes(text, true));
         let (mut b, mut c) = (0, 0);
