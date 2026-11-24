@@ -1,0 +1,20 @@
+[project]
+name = "hashner-export"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "spacy==3.8.16",
+    "spacy-lookups-data",
+    "build",
+    "setuptools",
+    "wheel",
+    "xx-ent-wiki-sm",
+]
+
+[tool.uv]
+exclude-newer = "3 days"
+exclude-newer-package = { certifi = false }
+package = false
+
+[tool.uv.sources]
+xx-ent-wiki-sm = { url = "https://github.com/explosion/spacy-models/releases/download/xx_ent_wiki_sm-3.8.0/xx_ent_wiki_sm-3.8.0-py3-none-any.whl" }
