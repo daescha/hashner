@@ -2,6 +2,14 @@
 name = "hashner"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "Runs spaCy v3 CNN named-entity models in Rust with the same entities as spaCy"
+license = "MIT"
+repository = "https://github.com/daescha/hashner"
+readme = "README.md"
+keywords = ["ner", "spacy", "nlp", "entities", "tokenizer"]
+categories = ["text-processing", "science"]
+include = ["/src", "/examples", "/tests/parity.rs", "/README.md", "/LICENSE"]
 
 [dependencies]
 bytemuck = "1.25.2"
