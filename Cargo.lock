@@ -298,6 +298,7 @@ dependencies = [
 name = "hashner"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "fancy-regex",
  "gemm",
  "memmap2",

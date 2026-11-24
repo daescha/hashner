@@ -9,12 +9,32 @@ const FO: usize = H * 2;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
-// Maps a little-endian .npy file for the life of the process; models load once at startup.
-fn npy<T>(dir: &str, name: &str) -> Result<&'static [T], Error> {
-    let f = std::fs::File::open(format!("{dir}/{name}.npy")).map_err(|e| format!("{dir}/{name}.npy: {e}"))?;
-    let m: &'static memmap2::Mmap = Box::leak(Box::new(unsafe { memmap2::Mmap::map(&f)? }));
-    let b = &m[10 + u16::from_le_bytes([m[8], m[9]]) as usize..];
-    Ok(unsafe { std::slice::from_raw_parts(b.as_ptr() as *const T, b.len() / size_of::<T>()) })
+// A memory-mapped little-endian .npy array and the byte offset of its data.
+struct Npy(memmap2::Mmap, usize);
+
+impl Npy {
+    fn open<T: bytemuck::Pod>(dir: &str, name: &str, descr: &str) -> Result<Npy, Error> {
+        let path = format!("{dir}/{name}.npy");
+        let f = std::fs::File::open(&path).map_err(|e| format!("{path}: {e}"))?;
+        // SAFETY: the map is read-only and model files must not change while loaded.
+        let m = unsafe { memmap2::Mmap::map(&f) }.map_err(|e| format!("{path}: {e}"))?;
+        let off = match m.get(..12) {
+            Some([0x93, b'N', b'U', b'M', b'P', b'Y', 1, _, a, b, ..]) => 10 + u16::from_le_bytes([*a, *b]) as usize,
+            Some([0x93, b'N', b'U', b'M', b'P', b'Y', _, _, a, b, c, d]) => 12 + u32::from_le_bytes([*a, *b, *c, *d]) as usize,
+            _ => return Err(format!("{path}: not a .npy file").into()),
+        };
+        let ok = m
+            .get(..off)
+            .is_some_and(|h| String::from_utf8_lossy(h).contains(&format!("'descr': '{descr}'")));
+        if !ok || bytemuck::try_cast_slice::<u8, T>(&m[off..]).is_err() {
+            return Err(format!("{path}: expected a {descr} array").into());
+        }
+        Ok(Npy(m, off))
+    }
+
+    fn get<T: bytemuck::Pod>(&self) -> &[T] {
+        bytemuck::cast_slice(&self.0[self.1..])
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -29,23 +49,21 @@ struct Index {
 
 pub struct Model {
     pub tokenizer: crate::Tokenizer,
-    e: [&'static [f32]; 4],
+    e: [Npy; 4],
     seeds: [u32; 4],
-    static_w: &'static [f32],
-    vecs: &'static [f32],
-    keys: &'static [u64],
-    rows: &'static [i32],
-    mw: [&'static [f32]; 5],
-    mb: [&'static [f32]; 5],
-    ln_g: [&'static [f32]; 5],
-    ln_b: [&'static [f32]; 5],
-    proj_w: &'static [f32],
-    proj_b: &'static [f32],
-    lower_w: &'static [f32],
-    lower_b: &'static [f32],
-    lower_pad: &'static [f32],
-    upper_w: &'static [f32],
-    upper_b: &'static [f32],
+    // Static vector projection, vector table, sorted keys and their rows.
+    vectors: Option<[Npy; 4]>,
+    mw: [Npy; 5],
+    mb: [Npy; 5],
+    ln_g: [Npy; 5],
+    ln_b: [Npy; 5],
+    proj_w: Npy,
+    proj_b: Npy,
+    lower_w: Npy,
+    lower_b: Npy,
+    lower_pad: Npy,
+    upper_w: Npy,
+    upper_b: Npy,
     lex_norm: FxHashMap<u64, String>,
     base_norms: FxHashMap<String, String>,
     special: FxHashMap<String, String>,
@@ -150,22 +168,28 @@ fn is_space(s: &str) -> bool {
 impl Model {
     pub fn load(dir: &str) -> Result<Model, Error> {
         let idx: Index = serde_json::from_slice(&std::fs::read(format!("{dir}/index.json"))?)?;
-        let f = |n: &str| npy::<f32>(dir, n);
-        let arr = |p: &str, s: &str| -> Result<[&'static [f32]; 5], Error> {
+        let f = |n: &str| Npy::open::<f32>(dir, n, "<f4");
+        let arr = |p: &str, s: &str| -> Result<[Npy; 5], Error> {
             (0..5)
                 .map(|i| f(&format!("{p}{i}{s}")))
                 .collect::<Result<Vec<_>, _>>()
-                .map(|v| v.try_into().unwrap())
+                .map(|v| v.try_into().unwrap_or_else(|_| unreachable!()))
         };
-        let sv = std::path::Path::new(&format!("{dir}/static_W.npy")).exists();
+        let vectors = if std::path::Path::new(&format!("{dir}/static_W.npy")).exists() {
+            Some([
+                f("static_W")?,
+                f("vectors")?,
+                Npy::open::<u64>(dir, "vec_keys", "<u8")?,
+                Npy::open::<i32>(dir, "vec_rows", "<i4")?,
+            ])
+        } else {
+            None
+        };
         Ok(Model {
             tokenizer: crate::Tokenizer::load(&format!("{dir}/tokenizer.json"))?,
             e: [f("embed0_E")?, f("embed1_E")?, f("embed2_E")?, f("embed3_E")?],
             seeds: idx.seeds.as_slice().try_into()?,
-            static_w: if sv { f("static_W")? } else { &[] },
-            vecs: if sv { f("vectors")? } else { &[] },
-            keys: if sv { npy(dir, "vec_keys")? } else { &[] },
-            rows: if sv { npy(dir, "vec_rows")? } else { &[] },
+            vectors,
             mw: arr("maxout", "_W")?,
             mb: arr("maxout", "_b")?,
             ln_g: arr("ln", "_G")?,
@@ -236,9 +260,9 @@ impl Model {
     }
 
     fn maxout_ln(&self, l: usize, x: &[f32], n: usize, ni: usize, y: &mut [f32]) {
-        let (b, g, bb) = (self.mb[l], self.ln_g[l], self.ln_b[l]);
+        let (b, g, bb) = (self.mb[l].get::<f32>(), self.ln_g[l].get::<f32>(), self.ln_b[l].get::<f32>());
         let mut z = vec![0f32; n * W * 3];
-        matmul(self.mw[l], x, n, ni, W * 3, &mut z);
+        matmul(self.mw[l].get(), x, n, ni, W * 3, &mut z);
         for (z, y) in z.as_chunks::<{ W * 3 }>().0.iter().zip(y.as_chunks_mut::<W>().0) {
             let mut mu = 0f32;
             for o in 0..W {
@@ -258,7 +282,8 @@ impl Model {
 
     // Returns the lower-layer precomputed features, tokens x NF*FO.
     fn encode(&self, toks: &[&str]) -> Vec<f32> {
-        let (nt, nx) = (toks.len(), if self.static_w.is_empty() { 4 } else { 5 });
+        let (nt, nx) = (toks.len(), if self.vectors.is_none() { 4 } else { 5 });
+        let e = self.e.each_ref().map(|e| e.get::<f32>());
         let (mut x, mut v, mut s) = (vec![0f32; nt * nx * W], vec![0f32; nt * 300], vec![0f32; nt * W]);
         for (t, &tok) in toks.iter().enumerate() {
             let xr = &mut x[t * nx * W..];
@@ -270,7 +295,7 @@ impl Model {
                 shape(tok),
             ];
             for (f, fs) in feats.iter().enumerate() {
-                let e = self.e[f];
+                let e = e[f];
                 let nv = (e.len() / W) as u32;
                 for k in murmur3(self.hash(fs), self.seeds[f]) {
                     let row = &e[(k % nv) as usize * W..][..W];
@@ -279,13 +304,15 @@ impl Model {
                     }
                 }
             }
-            if let Ok(i) = self.keys.binary_search(&self.hash(tok)) {
-                let r = self.rows[i] as usize;
-                v[t * 300..(t + 1) * 300].copy_from_slice(&self.vecs[r * 300..(r + 1) * 300]);
+            if let Some([_, vecs, keys, rows]) = &self.vectors
+                && let Ok(i) = keys.get::<u64>().binary_search(&self.hash(tok))
+            {
+                let r = rows.get::<i32>()[i] as usize;
+                v[t * 300..(t + 1) * 300].copy_from_slice(&vecs.get::<f32>()[r * 300..(r + 1) * 300]);
             }
         }
-        if nx == 5 {
-            matmul(self.static_w, &v, nt, 300, W, &mut s);
+        if let Some([static_w, ..]) = &self.vectors {
+            matmul(static_w.get(), &v, nt, 300, W, &mut s);
             for t in 0..nt {
                 x[t * 5 * W + 4 * W..(t + 1) * 5 * W].copy_from_slice(&s[t * W..(t + 1) * W]);
             }
@@ -315,12 +342,12 @@ impl Model {
         }
         let enc = &h[PAD * W..(PAD + nt) * W];
         let mut proj = vec![0f32; nt * H];
-        matmul(self.proj_w, enc, nt, W, H, &mut proj);
-        for (p, b) in proj.iter_mut().zip(self.proj_b.iter().cycle()) {
+        matmul(self.proj_w.get(), enc, nt, W, H, &mut proj);
+        for (p, b) in proj.iter_mut().zip(self.proj_b.get::<f32>().iter().cycle()) {
             *p += b;
         }
         let mut pre = vec![0f32; nt * NF * FO];
-        matmul(self.lower_w, &proj, nt, H, NF * FO, &mut pre);
+        matmul(self.lower_w.get(), &proj, nt, H, NF * FO, &mut pre);
         pre
     }
 
@@ -337,17 +364,19 @@ impl Model {
         let n = toks.len();
         let (mut ents, mut open, mut start, mut label) = (vec![], false, 0, "");
         let (mut un, mut hv) = ([0f32; FO], [0f32; H]);
+        let (lower_b, lower_pad) = (self.lower_b.get::<f32>(), self.lower_pad.get::<f32>());
+        let (upper_w, upper_b) = (self.upper_w.get::<f32>(), self.upper_b.get::<f32>());
         for i in 0..n {
             let ids: [Option<usize>; NF] = if open {
                 [Some(i), Some(start), Some(i - 1)]
             } else {
                 [Some(i), None, None]
             };
-            un.copy_from_slice(self.lower_b);
+            un.copy_from_slice(lower_b);
             for (f, id) in ids.iter().enumerate() {
                 let src = match id {
                     Some(id) => &pre[(id * NF + f) * FO..][..FO],
-                    None => &self.lower_pad[f * FO..][..FO],
+                    None => &lower_pad[f * FO..][..FO],
                 };
                 for j in 0..FO {
                     un[j] += src[j];
@@ -368,7 +397,7 @@ impl Model {
                 if !ok {
                     continue;
                 }
-                let s = dot(&self.upper_w[c * H..(c + 1) * H], &hv) + self.upper_b[c];
+                let s = dot(&upper_w[c * H..(c + 1) * H], &hv) + upper_b[c];
                 if best.is_none_or(|(_, b)| s > b) {
                     best = Some((c, s));
                 }
