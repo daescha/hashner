@@ -127,6 +127,16 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     acc.iter().sum::<f32>() + ra.iter().zip(rb).map(|(x, y)| x * y).sum::<f32>()
 }
 
+// Writes the maximum over P pieces of z + b to y and returns the sum of y.
+fn maxout<const P: usize>(z: &[f32], b: &[f32], y: &mut [f32]) -> f32 {
+    let mut sum = 0f32;
+    for ((y, z), b) in y.iter_mut().zip(z.as_chunks::<P>().0).zip(b.as_chunks::<P>().0) {
+        *y = (1..P).fold(z[0] + b[0], |m, k| m.max(z[k] + b[k]));
+        sum += *y;
+    }
+    sum
+}
+
 fn murmur3(val: u64, seed: u32) -> [u32; 4] {
     let mut h1 = val
         .wrapping_mul(0x87c37b91114253d5)
@@ -212,6 +222,9 @@ impl Model {
         let &[w, pieces, _] = shape("maxout0_W")? else {
             return Err(bad("maxout0_W is not 3-dimensional".into()));
         };
+        if !(1..=4).contains(&pieces) {
+            return Err(bad(format!("maxout0_W has {pieces} maxout pieces, supported are 1 to 4")));
+        }
         let nl = (0..).take_while(|i| idx.arrays.contains_key(&format!("maxout{i}_W"))).count();
         let window = if nl > 1 {
             shape("maxout1_W")?.get(2).map_or(0, |k| k / w / 2)
@@ -334,16 +347,16 @@ impl Model {
         let mut z = vec![0f32; n * w * p];
         matmul(mw, x, n, ni, w * p, &mut z);
         for (z, y) in z.chunks_exact(w * p).zip(y.chunks_exact_mut(w)) {
-            let mut mu = 0f32;
-            for o in 0..w {
-                y[o] = (1..p).fold(z[o * p] + b[o * p], |m, k| m.max(z[o * p + k] + b[o * p + k]));
-                mu += y[o];
-            }
-            mu /= w as f32;
+            let mu = match p {
+                1 => maxout::<1>(z, b, y),
+                2 => maxout::<2>(z, b, y),
+                3 => maxout::<3>(z, b, y),
+                _ => maxout::<4>(z, b, y),
+            } / w as f32;
             let vr: f32 = y.iter().map(|v| (v - mu) * (v - mu)).sum();
             let inv = (1.0 / ((vr / w as f32) as f64 + 1e-8).sqrt()) as f32;
-            for o in 0..w {
-                y[o] = (y[o] - mu) * inv * g[o] + bb[o];
+            for ((y, g), bb) in y.iter_mut().zip(g).zip(bb) {
+                *y = (*y - mu) * inv * g + bb;
             }
         }
     }
@@ -367,8 +380,8 @@ impl Model {
                 let rows = (e.len() / w) as u32;
                 for k in murmur3(self.hash(&fs), *seed) {
                     let row = &e[(k % rows) as usize * w..][..w];
-                    for j in 0..w {
-                        xr[f * w + j] += row[j];
+                    for (a, r) in xr[f * w..(f + 1) * w].iter_mut().zip(row) {
+                        *a += r;
                     }
                 }
             }
@@ -462,12 +475,12 @@ impl Model {
                     Some(id) => &pre[(id * NF + f) * fo..][..fo],
                     None => &lower_pad[f * fo..][..fo],
                 };
-                for j in 0..fo {
-                    un[j] += src[j];
+                for (u, s) in un.iter_mut().zip(src) {
+                    *u += s;
                 }
             }
-            for o in 0..no {
-                hv[o] = un[o * lp..(o + 1) * lp].iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            for (h, u) in hv.iter_mut().zip(un.chunks_exact(lp)) {
+                *h = u.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             }
             let mut best: Option<(usize, f32)> = None;
             for (c, (act, ml)) in self.moves.iter().enumerate() {
