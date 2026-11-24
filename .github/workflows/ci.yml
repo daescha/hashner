@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --verbose
+      - run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  parity:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: en_core_web_sm, text: en, sha256: 1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85 }
+          - { model: en_core_web_md, text: en, sha256: 5e6329fe3fecedb1d1a02c3ea2172ee0fede6cea6e4aefb6a02d832dba78a310 }
+          - { model: en_core_web_lg, text: en, sha256: 293e9547a655b25499198ab15a525b05b9407a75f10255e405e8c3854329ab63 }
+          - { model: de_core_news_lg, text: de, sha256: 36fda650e476b54d5e87803635e36dadd1e8e034c4b5962088586d684f4c9fed }
+          - { model: xx_ent_wiki_sm, text: es, sha256: 6f3c4b853852ea9e9d2dc76cc950dddb10a7e4c42d813308caefe6c5e8be2f0a }
+    env:
+      WHEEL: ${{ matrix.model }}-3.8.0-py3-none-any.whl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: wheels
+          key: wheel-${{ matrix.sha256 }}
+      - name: Download the model wheel
+        run: |
+          mkdir -p wheels
+          [ -f "wheels/$WHEEL" ] || curl -fsSL -o "wheels/$WHEEL" "https://github.com/explosion/spacy-models/releases/download/${{ matrix.model }}-3.8.0/$WHEEL"
+          echo "${{ matrix.sha256 }}  wheels/$WHEEL" | sha256sum -c
+      - run: uv sync --locked
+      - run: uv pip install --no-deps "wheels/$WHEEL"
+      - run: uv run --no-sync python export.py ${{ matrix.model }} model
+      - run: uv run --no-sync python reference.py ${{ matrix.model }} tests/fixtures/${{ matrix.text }}.txt reference.json
+      - run: cargo test --release --test parity -- --nocapture
+        env:
+          NER_RS_MODEL: model
+          NER_RS_REFERENCE: reference.json
