@@ -9,12 +9,16 @@ repository = "https://github.com/daescha/hashner"
 readme = "README.md"
 keywords = ["ner", "spacy", "nlp", "entities", "tokenizer"]
 categories = ["text-processing", "science"]
-include = ["/src", "/examples", "/tests/parity.rs", "/README.md", "/LICENSE"]
+include = ["/src", "/include", "/examples", "/tests/parity.rs", "/README.md", "/LICENSE"]
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
 bytemuck = "1.25.2"
 fancy-regex = "0.19.2"
 gemm = "0.19.0"
+mimalloc = { version = "0.1.52", optional = true }
 memmap2 = "0.9.11"
 regex = "1.13.1"
 rustc-hash = "2.1.3"
@@ -24,6 +28,9 @@ unicode-properties = "0.1.4"
 
 [dev-dependencies]
 mimalloc = "0.1.52"
+
+[features]
+mimalloc = ["dep:mimalloc"]
 
 [profile.release]
 lto = false

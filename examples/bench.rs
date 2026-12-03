@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use hashner::Model;
 
+#[cfg(not(feature = "mimalloc"))]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

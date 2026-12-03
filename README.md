@@ -72,3 +72,27 @@ NER_RS_MODEL=models/en_core_web_lg NER_RS_REFERENCE=reference.json cargo test --
 | spaCy, one text per call | 26.8k | 3.2 / 11.0 | 1.2 GB |
 | spaCy, `nlp.pipe` batch 32 | 90.3k | | 1.2 GB |
 | hashner | 80.5k | 0.9 / 3.9 | 104 MB |
+
+## C ABI
+
+The crate also builds `libhashner.so` and `libhashner.a`; `include/hashner.h` declares the functions:
+
+| Function | Does |
+|---|---|
+| `hashner_model_load(dir, &err)` | Loads an export directory; returns `NULL` and sets `err` on failure |
+| `hashner_entities(model, text, len, &out, &n, &err)` | Runs NER over `len` bytes of UTF-8; returns 0, or -1 with `err` set |
+| `hashner_label(model, i)`, `hashner_label_count(model)` | Name the labels that `HashnerEntity.label` indexes |
+| `hashner_entities_free(out, n)`, `hashner_model_free(model)`, `hashner_string_free(err)` | Free what the calls above return |
+
+- `HashnerEntity.start` and `end` are char offsets, like `Entity`.
+- The caller owns every `err` string and every entity array, and frees them with the matching function.
+- Label strings belong to the model and live as long as it does.
+- A loaded model is immutable, so any number of threads may call `hashner_entities` on it at once.
+- Free a model only after every call on it returns.
+- `hashner_entities` returns -1 for a `NULL` model or invalid UTF-8.
+- The `mimalloc` feature makes mimalloc the global allocator, which speeds up NER on long texts.
+
+```sh
+cargo build --release --features mimalloc
+cc app.c -Iinclude -Ltarget/release -lhashner
+```

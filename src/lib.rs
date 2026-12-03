@@ -1,4 +1,5 @@
 //! Runs spaCy v3 CNN named-entity models without Python, with the same tokens and entities as spaCy.
+pub mod ffi;
 pub mod model;
 
 use std::path::Path;

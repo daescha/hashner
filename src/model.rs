@@ -432,6 +432,14 @@ impl Model {
         pre
     }
 
+    /// Lists the entity labels the model predicts, sorted and without duplicates.
+    pub fn labels(&self) -> Vec<&str> {
+        let mut l: Vec<&str> = self.moves.iter().map(|(_, l)| l.as_str()).filter(|l| !l.is_empty()).collect();
+        l.sort_unstable();
+        l.dedup();
+        l
+    }
+
     /// Finds the entities in a text.
     pub fn entities(&self, text: &str) -> Vec<crate::Entity> {
         let toks = self.tokenizer.tokenize(text);
