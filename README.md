@@ -28,6 +28,19 @@ These models give the same tokens and entities as spaCy 3.8 on the checked texts
 
 CI repeats the check for each model on the texts in `tests/fixtures`.
 
+## Pretrained PII models
+
+These English exports find PERSON, LOC and ORG with higher recall than `en_core_web_lg`; the model cards hold the scores.
+
+| Model | Size | Notes |
+|---|---|---|
+| [daescha/hashner-en-pii](https://huggingface.co/daescha/hashner-en-pii) | 407 MB | best precision and recall |
+| [daescha/hashner-en-pii-small](https://huggingface.co/daescha/hashner-en-pii-small) | 6 MB | without static vectors, lower precision |
+
+```sh
+hf download daescha/hashner-en-pii --local-dir models/hashner-en-pii
+```
+
 ## Export a model
 
 The export runs once, in Python, and writes `.npy` weights, `index.json` and `tokenizer.json`.
