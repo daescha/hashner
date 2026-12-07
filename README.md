@@ -30,12 +30,15 @@ CI repeats the check for each model on the texts in `tests/fixtures`.
 
 ## Pretrained PII models
 
-These English exports find PERSON, LOC and ORG with higher recall than `en_core_web_lg`; the model cards hold the scores.
+These exports find PERSON, LOC and ORG with higher recall than the spaCy models they start from; the model cards hold the scores.
 
 | Model | Size | Notes |
 |---|---|---|
-| [daescha/hashner-en-pii](https://huggingface.co/daescha/hashner-en-pii) | 407 MB | best precision and recall |
-| [daescha/hashner-en-pii-small](https://huggingface.co/daescha/hashner-en-pii-small) | 6 MB | without static vectors, lower precision |
+| [daescha/hashner-en-pii](https://huggingface.co/daescha/hashner-en-pii) | 407 MB | English, best precision and recall |
+| [daescha/hashner-en-pii-small](https://huggingface.co/daescha/hashner-en-pii-small) | 6 MB | English, without static vectors, lower precision |
+| [daescha/hashner-de-pii](https://huggingface.co/daescha/hashner-de-pii) | 585 MB | German, best precision |
+| [daescha/hashner-de-pii-small](https://huggingface.co/daescha/hashner-de-pii-small) | 6 MB | German, without static vectors, lower precision |
+| [daescha/hashner-es-pii](https://huggingface.co/daescha/hashner-es-pii) | 6 MB | Spanish, from `xx_ent_wiki_sm` |
 
 ```sh
 hf download daescha/hashner-en-pii --local-dir models/hashner-en-pii
