@@ -22,6 +22,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --verbose -p hashner
       - run: cargo test --verbose -p hashner-ja
+      - run: cargo test --verbose -p hashner-th
       - run: cargo publish --dry-run -p hashner
       - run: cargo doc --no-deps --workspace
         env:
@@ -44,6 +45,7 @@ jobs:
           - { model: ko_core_news_sm, text: ko, sha256: 15486b93a22ec8ee43f787390afdb4e2086851573eb12b69dd2c4f2a95b3e0a4 }
           - { model: ko_core_news_lg, text: ko, sha256: f703b419511ebbbe2812728708fb2dac8a6ed767871a18e87e29ce9444ead3d3 }
           - { model: zh-jieba, text: zh, build: tests/zh_pipeline.py }
+          - { model: th-newmm, text: th, package: hashner-th, build: tests/th_pipeline.py }
     env:
       WHEEL: ${{ matrix.model }}-3.8.0-py3-none-any.whl
     steps:

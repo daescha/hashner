@@ -31,6 +31,7 @@ These models give the same tokens and entities as spaCy 3.8 on the checked texts
 | `ko_core_news_sm` 3.8.0 | 30 Korean | 30 / 30 |
 | `ko_core_news_lg` 3.8.0 | 30 Korean | 30 / 30 |
 | zh, `segmenter = "jieba"`, built by `tests/zh_pipeline.py` | 65 Chinese | 65 / 65 |
+| th, built by `tests/th_pipeline.py` | 50 Thai | 50 / 50 |
 
 CI repeats the check for each model on the texts in `tests/fixtures`.
 
@@ -76,6 +77,15 @@ hashner runs Chinese pipelines whose tokenizer is spaCy's `ChineseTokenizer` wit
 It splits words with [jieba-rs](https://github.com/messense/jieba-rs) and the jieba dictionary that `export.py` copies into the export as `jieba.txt`.
 jieba-rs keeps runs such as `qq.com` whole, so hashner splits them back the way Python jieba does.
 The shipped `zh_core_web_*` models use `pkuseg`, which hashner does not support; `export.py` refuses them.
+
+## Thai
+
+spaCy's Thai tokenizer splits words with PyThaiNLP's `word_tokenize`, which runs newmm and then rejoins formatted numbers such as `1,234.5`.
+The `hashner-th` crate in `th/` does the same with the newmm of [nlpO3](https://github.com/PyThaiNLP/nlpo3) 2.0 and a port of that rejoin step.
+nlpO3 2.0 is not on crates.io, so `hashner-th` takes it from Git and is not published.
+Call `hashner_th::register()` before `Model::load`; `libhashner_th` exports hashner's C ABI and registers newmm on the first model load.
+`export.py` writes PyThaiNLP's `thai_words()` dictionary into the export as `thai_words.txt`.
+On 27,558 Thai texts, `hashner-th` gives the same tokens as spaCy's Thai tokenizer for every text.
 
 ## Use
 
@@ -128,7 +138,7 @@ The crate also builds `libhashner.so` and `libhashner.a`; `include/hashner.h` de
 - A loaded model is immutable, so any number of threads may call `hashner_entities` on it at once.
 - Free a model only after every call on it returns.
 - `hashner_entities` returns -1 for a `NULL` model or invalid UTF-8.
-- The default `c-abi` feature exports the functions; `hashner-ja` turns it off and exports them itself.
+- The default `c-abi` feature exports the functions; `hashner-ja` and `hashner-th` turn it off and export them themselves.
 - The `mimalloc` feature makes mimalloc the global allocator, which speeds up NER on long texts.
 
 ```sh

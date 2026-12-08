@@ -9,6 +9,7 @@ dependencies = [
     "sudachipy",
     "build",
     "jieba",
+    "pythainlp",
     "setuptools",
     "wheel",
     "xx-ent-wiki-sm",

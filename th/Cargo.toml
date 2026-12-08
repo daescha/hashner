@@ -1,0 +1,21 @@
+[package]
+name = "hashner-th"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Thai tokenization for hashner with newmm, as spaCy's Thai pipelines do"
+license = "MIT"
+repository = "https://github.com/daescha/hashner"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+hashner = { path = "..", version = "0.2.0", default-features = false }
+nlpo3 = { git = "https://github.com/daescha/nlpo3", rev = "168d3d3c0987f1f2d7d0079c7741c6ea2603a101" }
+regex = "1.13.2"
+serde_json = "1.0.154"
+
+[dev-dependencies]
+serde_json = "1.0.154"

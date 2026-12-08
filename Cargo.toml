@@ -12,7 +12,7 @@ categories = ["text-processing", "science"]
 include = ["/src", "/include", "/examples", "/tests/parity.rs", "/tests/common", "/README.md", "/LICENSE"]
 
 [workspace]
-members = [".", "ja"]
+members = [".", "ja", "th"]
 
 [lib]
 crate-type = ["lib", "cdylib", "staticlib"]

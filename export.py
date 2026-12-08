@@ -175,6 +175,12 @@ if type(tok).__name__ == "JapaneseTokenizer":
     shutil.copyfile(os.path.join(os.path.dirname(sudachidict_core.__file__), "resources", "system.dic"), f"{out}/system.dic")
     json.dump({"segmenter": "sudachi", "mode": tok.split_mode or "A", "dict": "system.dic"}, open(f"{out}/tokenizer.json", "w"))
     sys.exit()
+if type(tok).__name__ == "ThaiTokenizer":
+    from pythainlp.corpus import thai_words
+
+    open(f"{out}/thai_words.txt", "w", encoding="utf-8").write("".join(w + "\n" for w in sorted(thai_words())))
+    json.dump({"segmenter": "newmm", "dict": "thai_words.txt"}, open(f"{out}/tokenizer.json", "w"))
+    sys.exit()
 if type(tok).__name__ == "ChineseTokenizer":
     seg = {"segmenter": tok.segmenter}
     if tok.segmenter == "jieba":
