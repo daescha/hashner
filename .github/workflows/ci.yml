@@ -65,5 +65,5 @@ jobs:
       - run: uv run --no-sync python reference.py ${{ matrix.model }} tests/fixtures/${{ matrix.text }}.txt reference.json
       - run: cargo test --release -p ${{ matrix.package || 'hashner' }} --test parity -- --nocapture
         env:
-          NER_RS_MODEL: model
-          NER_RS_REFERENCE: reference.json
+          NER_RS_MODEL: ${{ github.workspace }}/model
+          NER_RS_REFERENCE: ${{ github.workspace }}/reference.json
