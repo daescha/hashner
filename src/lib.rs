@@ -37,11 +37,12 @@ pub struct Entity {
     pub label: String,
 }
 
-/// A token; `start` and `end` are char offsets into the text and `text` is the token's slice of it.
+/// A token: char offsets `start` and `end`, its `text` slice, and the segmenter's `norm` that spaCy uses as `NORM`.
 pub struct Tok<'a> {
     pub start: usize,
     pub end: usize,
     pub text: &'a str,
+    pub norm: Option<String>,
 }
 
 /// Python's `str.isspace`, which spaCy's tokenizer and `Token.is_space` use.
@@ -95,8 +96,33 @@ pub struct Rules {
     pub rules: FxHashMap<String, Vec<String>>,
 }
 
-/// spaCy's tokenizer with the rules export.py writes to tokenizer.json; spans are byte ranges until tokenize returns.
-pub struct Tokenizer {
+/// spaCy's tokenizer as export.py writes it to tokenizer.json: affix rules or a registered word segmenter.
+pub struct Tokenizer(Kind);
+
+enum Kind {
+    Rules(Box<RuleTokenizer>),
+    Segmenter(Box<dyn Segmenter>),
+}
+
+/// A word segmenter that replaces the affix rules, as spaCy's Japanese tokenizer does.
+pub trait Segmenter: Send + Sync {
+    fn segment<'a>(&self, text: &'a str) -> Vec<Tok<'a>>;
+}
+
+/// Builds a segmenter from the tokenizer.json path and its parsed contents.
+pub type SegmenterFactory = fn(&Path, &serde_json::Value) -> Result<Box<dyn Segmenter>, Error>;
+
+static SEGMENTERS: std::sync::RwLock<Vec<(String, SegmenterFactory)>> = std::sync::RwLock::new(Vec::new());
+
+/// Registers the factory for tokenizer.json files whose `segmenter` field is `name`, replacing an earlier one.
+pub fn register_segmenter(name: &str, f: SegmenterFactory) {
+    let mut r = SEGMENTERS.write().unwrap_or_else(|e| e.into_inner());
+    r.retain(|(n, _)| n != name);
+    r.push((name.to_string(), f));
+}
+
+// Spans are byte ranges until tokenize returns.
+struct RuleTokenizer {
     prefix: Pat,
     suffix: Pat,
     infix: Pat,
@@ -107,16 +133,42 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    /// Loads the tokenizer.json that export.py writes.
+    /// Loads the tokenizer.json that export.py writes; a `segmenter` file needs its factory registered first.
     pub fn load(path: impl AsRef<Path>) -> Result<Tokenizer, Error> {
         let path = path.as_ref();
         let err = |e: &dyn std::fmt::Display| Error(format!("{}: {e}", path.display()));
-        Tokenizer::new(serde_json::from_slice(&std::fs::read(path).map_err(|e| err(&e))?).map_err(|e| err(&e))?)
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).map_err(|e| err(&e))?).map_err(|e| err(&e))?;
+        let Some(name) = v.get("segmenter") else {
+            return Tokenizer::new(serde_json::from_value(v).map_err(|e| err(&e))?);
+        };
+        let name = name.as_str().unwrap_or_default();
+        let f = SEGMENTERS
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|x| x.1);
+        let f = f.ok_or_else(|| err(&format!("segmenter {name:?} is not registered; see hashner::register_segmenter")))?;
+        Ok(Tokenizer(Kind::Segmenter(f(path, &v)?)))
     }
 
     /// Builds a tokenizer from parsed rules.
     pub fn new(r: Rules) -> Result<Tokenizer, Error> {
-        let mut t = Tokenizer {
+        Ok(Tokenizer(Kind::Rules(Box::new(RuleTokenizer::new(r)?))))
+    }
+
+    /// Splits text into spaCy's tokens.
+    pub fn tokenize<'a>(&self, text: &'a str) -> Vec<Tok<'a>> {
+        match &self.0 {
+            Kind::Rules(t) => t.tokenize(text),
+            Kind::Segmenter(t) => t.segment(text),
+        }
+    }
+}
+
+impl RuleTokenizer {
+    fn new(r: Rules) -> Result<RuleTokenizer, Error> {
+        let mut t = RuleTokenizer {
             prefix: Pat::new(&r.prefix)?,
             suffix: Pat::new(&r.suffix)?,
             infix: Pat::new(&r.infix)?,
@@ -138,8 +190,7 @@ impl Tokenizer {
         Ok(t)
     }
 
-    /// Splits text into spaCy's tokens.
-    pub fn tokenize<'a>(&self, text: &'a str) -> Vec<Tok<'a>> {
+    fn tokenize<'a>(&self, text: &'a str) -> Vec<Tok<'a>> {
         let spans = self.apply_special_cases(text, self.tokenize_affixes(text, true));
         let (mut b, mut c) = (0, 0);
         let mut char_at = |to: usize| {
@@ -153,6 +204,7 @@ impl Tokenizer {
                 start: char_at(s),
                 end: char_at(e),
                 text: &text[s..e],
+                norm: None,
             })
             .collect()
     }
@@ -356,5 +408,35 @@ mod tests {
         );
         assert!(t.tokenize("").is_empty());
         assert_eq!(t.tokenize(" x").iter().map(|t| t.text).collect::<Vec<_>>(), [" ", "x"]);
+    }
+
+    struct Chars;
+
+    impl Segmenter for Chars {
+        fn segment<'a>(&self, text: &'a str) -> Vec<Tok<'a>> {
+            text.char_indices()
+                .enumerate()
+                .map(|(i, (b, c))| Tok {
+                    start: i,
+                    end: i + 1,
+                    text: &text[b..b + c.len_utf8()],
+                    norm: None,
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn loads_a_registered_segmenter() {
+        let dir = std::env::temp_dir().join(format!("hashner-seg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tokenizer.json");
+        std::fs::write(&path, r#"{"segmenter": "chars-test"}"#).unwrap();
+        let e = Tokenizer::load(&path).err().unwrap();
+        assert!(e.to_string().contains("\"chars-test\" is not registered"), "{e}");
+        register_segmenter("chars-test", |_, _| Ok(Box::new(Chars)));
+        let got: Vec<_> = Tokenizer::load(&path).unwrap().tokenize("日本").iter().map(|t| t.text).collect();
+        assert_eq!(got, ["日", "本"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

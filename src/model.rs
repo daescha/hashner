@@ -370,7 +370,7 @@ impl Model {
     }
 
     // Returns the lower-layer precomputed features, tokens x NF x state width x state pieces.
-    fn encode(&self, toks: &[&str]) -> Vec<f32> {
+    fn encode(&self, toks: &[&str], norms: Option<&[&str]>) -> Vec<f32> {
         let [w, _, ws, nv, nh, no, lp] = self.dims;
         let (nt, nx) = (toks.len(), self.embeds.len() + nv.min(1));
         let (mut x, mut v, mut s) = (vec![0f32; nt * nx * w], vec![0f32; nt * nv], vec![0f32; nt * w]);
@@ -379,7 +379,7 @@ impl Model {
             let cs: Vec<char> = tok.chars().collect();
             for (f, (e, seed, attr)) in self.embeds.iter().enumerate() {
                 let fs = match attr {
-                    Attr::Norm => self.norm(tok),
+                    Attr::Norm => norms.map_or_else(|| self.norm(tok), |n| n[t].to_string()),
                     Attr::Prefix => cs[..1].iter().collect(),
                     Attr::Suffix => cs[cs.len().saturating_sub(3)..].iter().collect(),
                     Attr::Shape => shape(tok),
@@ -452,7 +452,8 @@ impl Model {
     pub fn entities(&self, text: &str) -> Vec<crate::Entity> {
         let toks = self.tokenizer.tokenize(text);
         let words: Vec<&str> = toks.iter().map(|t| t.text).collect();
-        self.ner(&words)
+        let norms: Option<Vec<&str>> = toks.iter().map(|t| t.norm.as_deref()).collect();
+        self.run(&words, norms.as_deref())
             .into_iter()
             .map(|(s, e, label)| crate::Entity {
                 start: toks[s].start,
@@ -464,10 +465,20 @@ impl Model {
 
     /// Finds entities in pre-tokenized text and returns them as token index ranges with their labels.
     pub fn ner(&self, toks: &[&str]) -> Vec<(usize, usize, String)> {
+        self.run(toks, None)
+    }
+
+    /// Like `ner`, with each token's `NORM` given, as segmenter tokenizers such as Japanese set it.
+    pub fn ner_with_norms(&self, toks: &[&str], norms: &[&str]) -> Vec<(usize, usize, String)> {
+        assert_eq!(toks.len(), norms.len(), "one norm per token");
+        self.run(toks, Some(norms))
+    }
+
+    fn run(&self, toks: &[&str], norms: Option<&[&str]>) -> Vec<(usize, usize, String)> {
         if toks.is_empty() {
             return vec![];
         }
-        self.decode(toks, &self.encode(toks))
+        self.decode(toks, &self.encode(toks, norms))
     }
 
     #[allow(clippy::needless_range_loop)]

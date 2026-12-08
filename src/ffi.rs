@@ -53,7 +53,7 @@ fn guard<T>(err: *mut *mut c_char, fail: T, f: impl FnOnce() -> Result<T, String
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_model_load(dir: *const c_char, err: *mut *mut c_char) -> *mut HashnerModel {
     guard(err, ptr::null_mut(), || {
         if dir.is_null() {
@@ -70,24 +70,24 @@ pub unsafe extern "C" fn hashner_model_load(dir: *const c_char, err: *mut *mut c
     })
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_model_free(m: *mut HashnerModel) {
     if !m.is_null() {
         drop(unsafe { Box::from_raw(m) });
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_label_count(m: *const HashnerModel) -> u32 {
     unsafe { &*m }.labels.len() as u32
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_label(m: *const HashnerModel, i: u32) -> *const c_char {
     unsafe { &*m }.labels.get(i as usize).map_or(ptr::null(), |l| l.as_ptr())
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_entities(
     m: *const HashnerModel,
     text: *const u8,
@@ -131,14 +131,14 @@ pub unsafe extern "C" fn hashner_entities(
     })
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_entities_free(e: *mut HashnerEntity, n: usize) {
     if !e.is_null() {
         drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(e, n)) });
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(feature = "c-abi", unsafe(no_mangle))]
 pub unsafe extern "C" fn hashner_string_free(s: *mut c_char) {
     if !s.is_null() {
         drop(unsafe { CString::from_raw(s) });

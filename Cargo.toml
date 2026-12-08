@@ -9,7 +9,7 @@ repository = "https://github.com/daescha/hashner"
 readme = "README.md"
 keywords = ["ner", "spacy", "nlp", "entities", "tokenizer"]
 categories = ["text-processing", "science"]
-include = ["/src", "/include", "/examples", "/tests/parity.rs", "/README.md", "/LICENSE"]
+include = ["/src", "/include", "/examples", "/tests/parity.rs", "/tests/common", "/README.md", "/LICENSE"]
 
 [lib]
 crate-type = ["lib", "cdylib", "staticlib"]
@@ -31,6 +31,8 @@ mimalloc = "0.1.52"
 
 [features]
 mimalloc = ["dep:mimalloc"]
+default = ["c-abi"]
+c-abi = []
 
 [profile.release]
 lto = false
