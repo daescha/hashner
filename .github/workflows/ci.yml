@@ -35,6 +35,7 @@ jobs:
           - { model: en_core_web_md, text: en, sha256: 5e6329fe3fecedb1d1a02c3ea2172ee0fede6cea6e4aefb6a02d832dba78a310 }
           - { model: en_core_web_lg, text: en, sha256: 293e9547a655b25499198ab15a525b05b9407a75f10255e405e8c3854329ab63 }
           - { model: de_core_news_lg, text: de, sha256: 36fda650e476b54d5e87803635e36dadd1e8e034c4b5962088586d684f4c9fed }
+          - { model: fr_core_news_lg, text: fr, sha256: da5bf7fc860af64293d88638b4416b3de3a29005b785bfff67d09b06c77345de }
           - { model: xx_ent_wiki_sm, text: es, sha256: 6f3c4b853852ea9e9d2dc76cc950dddb10a7e4c42d813308caefe6c5e8be2f0a }
     env:
       WHEEL: ${{ matrix.model }}-3.8.0-py3-none-any.whl

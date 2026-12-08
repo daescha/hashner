@@ -24,6 +24,7 @@ These models give the same tokens and entities as spaCy 3.8 on the checked texts
 | `en_core_web_md` 3.8.0 | 838 English | 838 / 838 |
 | `en_core_web_lg` 3.8.0 | 838 English | 838 / 838 |
 | `de_core_news_lg` 3.8.0 | 532 German | 532 / 532 |
+| `fr_core_news_lg` 3.8.0 | 603 French | 603 / 603 |
 | `xx_ent_wiki_sm` 3.8.0 | 503 Spanish | 503 / 503 |
 
 CI repeats the check for each model on the texts in `tests/fixtures`.

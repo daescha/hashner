@@ -63,10 +63,18 @@ struct Pat {
 }
 
 impl Pat {
+    // French token_match is a list of whole words over a megabyte long, beyond the regex crate's default size limit.
     fn new(p: &Pattern) -> Result<Pat, Error> {
+        const LIMIT: usize = 1 << 30;
         Ok(Pat {
-            exact: Regex::new(&p.exact).map_err(|e| format!("tokenizer pattern: {e}"))?,
-            loose: regex::Regex::new(&p.loose).map_err(|e| format!("tokenizer pattern: {e}"))?,
+            exact: fancy_regex::RegexBuilder::new(&p.exact)
+                .delegate_size_limit(LIMIT)
+                .build()
+                .map_err(|e| format!("tokenizer pattern: {e}"))?,
+            loose: regex::RegexBuilder::new(&p.loose)
+                .size_limit(LIMIT)
+                .build()
+                .map_err(|e| format!("tokenizer pattern: {e}"))?,
         })
     }
 
@@ -82,6 +90,8 @@ pub struct Rules {
     pub suffix: Pattern,
     pub infix: Pattern,
     pub url: Pattern,
+    #[serde(default)]
+    pub token_match: Option<Pattern>,
     pub rules: FxHashMap<String, Vec<String>>,
 }
 
@@ -91,6 +101,7 @@ pub struct Tokenizer {
     suffix: Pat,
     infix: Pat,
     url: Pat,
+    token_match: Option<Pat>,
     rules: FxHashMap<String, Vec<String>>,
     phrases: FxHashMap<String, Vec<Vec<String>>>,
 }
@@ -110,6 +121,7 @@ impl Tokenizer {
             suffix: Pat::new(&r.suffix)?,
             infix: Pat::new(&r.infix)?,
             url: Pat::new(&r.url)?,
+            token_match: r.token_match.as_ref().map(Pat::new).transpose()?,
             rules: r.rules,
             phrases: FxHashMap::default(),
         };
@@ -143,6 +155,10 @@ impl Tokenizer {
                 text: &text[s..e],
             })
             .collect()
+    }
+
+    fn is_token(&self, s: &str) -> bool {
+        self.token_match.as_ref().is_some_and(|p| p.find(s).is_some())
     }
 
     fn prefix_len(&self, s: &str) -> usize {
@@ -209,7 +225,7 @@ impl Tokenizer {
         if m.is_empty() {
         } else if specials && let Some(r) = self.rules.get(m) {
             self.push_rule(ms, r, out);
-        } else if self.url.find(m).is_some() {
+        } else if self.is_token(m) || self.url.find(m).is_some() {
             out.push((ms, me));
         } else {
             let mut st = 0;
@@ -236,7 +252,7 @@ impl Tokenizer {
         let mut last = usize::MAX;
         while s < e && e - s != last {
             let st = &text[s..e];
-            if specials && self.rules.contains_key(st) {
+            if self.is_token(st) || specials && self.rules.contains_key(st) {
                 break;
             }
             last = st.len();
@@ -319,6 +335,7 @@ mod tests {
             suffix: never(),
             infix: never(),
             url: never(),
+            token_match: None,
             rules: FxHashMap::default(),
         })
         .unwrap();

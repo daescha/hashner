@@ -157,13 +157,15 @@ def rx(items, loose=False):
 
 def conv(f, anchor=""):
     pat = f.__self__
-    if pat.flags & ~rc.SRE_FLAG_UNICODE:
+    if pat.flags & ~(rc.SRE_FLAG_UNICODE | rc.SRE_FLAG_IGNORECASE):
         raise ValueError(pat.flags)
+    anchor = ("(?i)" if pat.flags & rc.SRE_FLAG_IGNORECASE else "") + anchor
     return {k: anchor + rx(rp.parse(pat.pattern, pat.flags), k == "loose") for k in ("exact", "loose")}
 
 
 tok = nlp.tokenizer
-assert tok.token_match is None and tok.faster_heuristics
+assert tok.faster_heuristics
 rules = {k: [t.get(65, t.get("ORTH")) for t in v] for k, v in tok.rules.items()}
 json.dump({"prefix": conv(tok.prefix_search), "suffix": conv(tok.suffix_search), "infix": conv(tok.infix_finditer),
-           "url": conv(tok.url_match, r"\A"), "rules": rules}, open(f"{out}/tokenizer.json", "w"), ensure_ascii=False)
+           "url": conv(tok.url_match, r"\A"), "rules": rules}
+          | ({"token_match": conv(tok.token_match, r"\A")} if tok.token_match else {}), open(f"{out}/tokenizer.json", "w"), ensure_ascii=False)
