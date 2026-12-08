@@ -1,6 +1,7 @@
 //! Runs spaCy v3 CNN named-entity models without Python, with the same tokens and entities as spaCy.
 pub mod ffi;
 pub mod model;
+mod zh;
 
 use std::path::Path;
 
@@ -43,6 +44,43 @@ pub struct Tok<'a> {
     pub end: usize,
     pub text: &'a str,
     pub norm: Option<String>,
+}
+
+/// spaCy's `get_words_and_spaces`: words found in order in the text, with whitespace gaps as tokens.
+pub fn words_to_toks<'a>(text: &'a str, words: &[&str]) -> Vec<Tok<'a>> {
+    let space = |w: &str| !w.is_empty() && w.chars().all(is_space);
+    let mut spans = vec![];
+    let mut pos = 0;
+    for w in words.iter().filter(|w| !space(w)) {
+        let Some(at) = text[pos..].find(w) else { continue };
+        if at > 0 {
+            spans.push((pos, pos + at));
+        }
+        spans.push((pos + at, pos + at + w.len()));
+        pos += at + w.len();
+        if text[pos..].starts_with(' ') {
+            pos += 1;
+        }
+    }
+    if pos < text.len() {
+        spans.push((pos, text.len()));
+    }
+    let (mut b, mut c) = (0, 0);
+    spans
+        .into_iter()
+        .map(|(s, e)| {
+            c += text[b..s].chars().count();
+            let start = c;
+            c += text[s..e].chars().count();
+            b = e;
+            Tok {
+                start,
+                end: c,
+                text: &text[s..e],
+                norm: None,
+            }
+        })
+        .collect()
 }
 
 /// Python's `str.isspace`, which spaCy's tokenizer and `Token.is_space` use.
@@ -147,7 +185,8 @@ impl Tokenizer {
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|(n, _)| n == name)
-            .map(|x| x.1);
+            .map(|x| x.1)
+            .or_else(|| zh::factory(name));
         let f = f.ok_or_else(|| err(&format!("segmenter {name:?} is not registered; see hashner::register_segmenter")))?;
         Ok(Tokenizer(Kind::Segmenter(f(path, &v)?)))
     }
@@ -438,5 +477,19 @@ mod tests {
         let got: Vec<_> = Tokenizer::load(&path).unwrap().tokenize("日本").iter().map(|t| t.text).collect();
         assert_eq!(got, ["日", "本"]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn char_segmenter_keeps_spacy_whitespace() {
+        let path = std::env::temp_dir().join(format!("hashner-char-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"segmenter": "char"}"#).unwrap();
+        let got: Vec<_> = Tokenizer::load(&path)
+            .unwrap()
+            .tokenize(" 中 a  文")
+            .iter()
+            .map(|t| (t.text, t.start))
+            .collect();
+        assert_eq!(got, [(" ", 0), ("中", 1), ("a", 3), (" ", 5), ("文", 6)]);
+        std::fs::remove_file(path).unwrap();
     }
 }

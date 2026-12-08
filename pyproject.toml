@@ -8,6 +8,7 @@ dependencies = [
     "sudachidict-core",
     "sudachipy",
     "build",
+    "jieba",
     "setuptools",
     "wheel",
     "xx-ent-wiki-sm",

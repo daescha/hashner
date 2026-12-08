@@ -175,6 +175,17 @@ if type(tok).__name__ == "JapaneseTokenizer":
     shutil.copyfile(os.path.join(os.path.dirname(sudachidict_core.__file__), "resources", "system.dic"), f"{out}/system.dic")
     json.dump({"segmenter": "sudachi", "mode": tok.split_mode or "A", "dict": "system.dic"}, open(f"{out}/tokenizer.json", "w"))
     sys.exit()
+if type(tok).__name__ == "ChineseTokenizer":
+    seg = {"segmenter": tok.segmenter}
+    if tok.segmenter == "jieba":
+        import jieba
+
+        shutil.copyfile(jieba.dt.dictionary or os.path.join(os.path.dirname(jieba.__file__), "dict.txt"), f"{out}/jieba.txt")
+        seg["dict"] = "jieba.txt"
+    elif tok.segmenter != "char":
+        sys.exit(f"{model_dir}: unsupported, Chinese segmenter {tok.segmenter}")
+    json.dump(seg, open(f"{out}/tokenizer.json", "w"))
+    sys.exit()
 assert tok.faster_heuristics
 rules = {k: [t.get(65, t.get("ORTH")) for t in v] for k, v in tok.rules.items()}
 json.dump({"prefix": conv(tok.prefix_search), "suffix": conv(tok.suffix_search), "infix": conv(tok.infix_finditer),

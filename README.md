@@ -30,6 +30,7 @@ These models give the same tokens and entities as spaCy 3.8 on the checked texts
 | `ja_core_news_lg` 3.8.0 | 80 Japanese | 80 / 80 |
 | `ko_core_news_sm` 3.8.0 | 30 Korean | 30 / 30 |
 | `ko_core_news_lg` 3.8.0 | 30 Korean | 30 / 30 |
+| zh, `segmenter = "jieba"`, built by `tests/zh_pipeline.py` | 65 Chinese | 65 / 65 |
 
 CI repeats the check for each model on the texts in `tests/fixtures`.
 
@@ -68,6 +69,13 @@ sudachi.rs is not on crates.io, so `hashner-ja` takes it from Git and is not pub
 Call `hashner_ja::register()` before `Model::load`; `libhashner_ja` exports hashner's C ABI and registers Sudachi on the first model load.
 `export.py` copies the `sudachidict_core` dictionary (about 200 MB) into the export as `system.dic`, so the tokens match the dictionary spaCy used.
 hashner without `hashner-ja` fails to load a Japanese export and says so.
+
+## Chinese
+
+hashner runs Chinese pipelines whose tokenizer is spaCy's `ChineseTokenizer` with `segmenter = "jieba"` or `"char"`.
+It splits words with [jieba-rs](https://github.com/messense/jieba-rs) and the jieba dictionary that `export.py` copies into the export as `jieba.txt`.
+jieba-rs keeps runs such as `qq.com` whole, so hashner splits them back the way Python jieba does.
+The shipped `zh_core_web_*` models use `pkuseg`, which hashner does not support; `export.py` refuses them.
 
 ## Use
 

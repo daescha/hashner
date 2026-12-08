@@ -259,6 +259,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "build" },
+    { name = "jieba" },
     { name = "setuptools" },
     { name = "spacy" },
     { name = "spacy-lookups-data" },
@@ -271,6 +272,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "build" },
+    { name = "jieba" },
     { name = "setuptools" },
     { name = "spacy", specifier = "==3.8.16" },
     { name = "spacy-lookups-data" },
@@ -316,6 +318,12 @@ sdist = { url = "https://files.pythonhosted.org/packages/f5/08/8eea9d4b8302028f3
 wheels = [
     { url = "https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c", size = 69583, upload-time = "2026-09-17T14:11:03.168Z" },
 ]
+
+[[package]]
+name = "jieba"
+version = "0.42.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/cb/18eeb235f833b726522d7ebed54f2278ce28ba9438e3135ab0278d9792a2/jieba-0.42.1.tar.gz", hash = "sha256:055ca12f62674fafed09427f176506079bc135638a14e23e25be909131928db2", size = 19214172, upload-time = "2020-01-20T14:27:23.5Z" }
 
 [[package]]
 name = "jinja2"
