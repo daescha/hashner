@@ -1,0 +1,21 @@
+[package]
+name = "hashner-ja"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Japanese tokenization for hashner with Sudachi, as spaCy's Japanese pipelines do"
+license = "MIT"
+repository = "https://github.com/daescha/hashner"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+hashner = { path = "..", version = "0.1.0", default-features = false }
+serde_json = "1.0.154"
+sudachi = { git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.7.0" }
+
+
+[dev-dependencies]
+serde_json = "1.0.154"

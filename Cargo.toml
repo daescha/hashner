@@ -11,6 +11,9 @@ keywords = ["ner", "spacy", "nlp", "entities", "tokenizer"]
 categories = ["text-processing", "science"]
 include = ["/src", "/include", "/examples", "/tests/parity.rs", "/tests/common", "/README.md", "/LICENSE"]
 
+[workspace]
+members = [".", "ja"]
+
 [lib]
 crate-type = ["lib", "cdylib", "staticlib"]
 

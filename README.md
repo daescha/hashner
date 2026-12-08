@@ -26,6 +26,8 @@ These models give the same tokens and entities as spaCy 3.8 on the checked texts
 | `de_core_news_lg` 3.8.0 | 532 German | 532 / 532 |
 | `fr_core_news_lg` 3.8.0 | 603 French | 603 / 603 |
 | `xx_ent_wiki_sm` 3.8.0 | 503 Spanish | 503 / 503 |
+| `ja_core_news_sm` 3.8.0 | 80 Japanese | 80 / 80 |
+| `ja_core_news_lg` 3.8.0 | 80 Japanese | 80 / 80 |
 
 CI repeats the check for each model on the texts in `tests/fixtures`.
 
@@ -55,6 +57,15 @@ uv sync
 uv pip install en_core_web_lg-3.8.0-py3-none-any.whl
 uv run python export.py en_core_web_lg models/en_core_web_lg
 ```
+
+## Japanese
+
+spaCy's Japanese pipelines split words with Sudachi and set each token's `NORM` to Sudachi's normalized form.
+The `hashner-ja` crate in `ja/` does the same with [sudachi.rs](https://github.com/WorksApplications/sudachi.rs) 0.7.0, the engine inside SudachiPy.
+sudachi.rs is not on crates.io, so `hashner-ja` takes it from Git and is not published.
+Call `hashner_ja::register()` before `Model::load`; `libhashner_ja` exports hashner's C ABI and registers Sudachi on the first model load.
+`export.py` copies the `sudachidict_core` dictionary (about 200 MB) into the export as `system.dic`, so the tokens match the dictionary spaCy used.
+hashner without `hashner-ja` fails to load a Japanese export and says so.
 
 ## Use
 
@@ -107,6 +118,7 @@ The crate also builds `libhashner.so` and `libhashner.a`; `include/hashner.h` de
 - A loaded model is immutable, so any number of threads may call `hashner_entities` on it at once.
 - Free a model only after every call on it returns.
 - `hashner_entities` returns -1 for a `NULL` model or invalid UTF-8.
+- The default `c-abi` feature exports the functions; `hashner-ja` turns it off and exports them itself.
 - The `mimalloc` feature makes mimalloc the global allocator, which speeds up NER on long texts.
 
 ```sh

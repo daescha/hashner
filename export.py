@@ -1,6 +1,7 @@
 # Writes NER weights as .npy files plus index.json for ner: uv run python export.py MODEL OUT
 import json
 import os
+import shutil
 import sys
 
 import re._constants as rc
@@ -85,7 +86,7 @@ if "static_W" in idx:
 lk = nlp.vocab.lookups
 lex_norm = {str(k): v for k, v in lk.get_table("lexeme_norm").items()} if lk.has_table("lexeme_norm") else {}
 special = {}
-for orth, toks in nlp.tokenizer.rules.items():
+for orth, toks in getattr(nlp.tokenizer, "rules", {}).items():
     t = toks[0]
     if len(toks) == 1 and t.get(65, t.get("ORTH")) == orth and (NORM in t or "NORM" in t):
         special[orth] = t.get(NORM, t.get("NORM"))
@@ -164,6 +165,12 @@ def conv(f, anchor=""):
 
 
 tok = nlp.tokenizer
+if type(tok).__name__ == "JapaneseTokenizer":
+    import sudachidict_core
+
+    shutil.copyfile(os.path.join(os.path.dirname(sudachidict_core.__file__), "resources", "system.dic"), f"{out}/system.dic")
+    json.dump({"segmenter": "sudachi", "mode": tok.split_mode or "A", "dict": "system.dic"}, open(f"{out}/tokenizer.json", "w"))
+    sys.exit()
 assert tok.faster_heuristics
 rules = {k: [t.get(65, t.get("ORTH")) for t in v] for k, v in tok.rules.items()}
 json.dump({"prefix": conv(tok.prefix_search), "suffix": conv(tok.suffix_search), "infix": conv(tok.infix_finditer),
