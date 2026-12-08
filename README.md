@@ -10,7 +10,7 @@ hashner is an independent project and is not made or endorsed by Explosion, the 
 hashner runs spaCy v3 pipelines whose `ner` component has this shape:
 
 - a greedy transition-based `ner` (`spacy.TransitionBasedParser`) with its own `spacy.Tok2Vec`;
-- a `spacy.MultiHashEmbed` embedding over `NORM`, `PREFIX`, `SUFFIX` and `SHAPE`, with or without static vectors;
+- a `spacy.MultiHashEmbed` embedding over `NORM`, `PREFIX`, `SUFFIX` and `SHAPE`, with or without static vectors, including floret vectors;
 - a `spacy.MaxoutWindowEncoder` encoder of any width, depth and window size.
 
 `export.py` exits with an error for other models, such as `beam_ner`, a `ner` that listens to a shared `tok2vec`, or transformer pipelines.
@@ -28,6 +28,8 @@ These models give the same tokens and entities as spaCy 3.8 on the checked texts
 | `xx_ent_wiki_sm` 3.8.0 | 503 Spanish | 503 / 503 |
 | `ja_core_news_sm` 3.8.0 | 80 Japanese | 80 / 80 |
 | `ja_core_news_lg` 3.8.0 | 80 Japanese | 80 / 80 |
+| `ko_core_news_sm` 3.8.0 | 30 Korean | 30 / 30 |
+| `ko_core_news_lg` 3.8.0 | 30 Korean | 30 / 30 |
 
 CI repeats the check for each model on the texts in `tests/fixtures`.
 

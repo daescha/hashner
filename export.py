@@ -75,7 +75,10 @@ save("upper_W", upper.get_param("W"))
 save("upper_b", upper.get_param("b"))
 
 v = nlp.vocab.vectors
+floret = {k: getattr(v, k) for k in ("minn", "maxn", "hash_count", "hash_seed", "bow", "eow")} if v.mode == "floret" else None
 if "static_W" in idx:
+    if v.attr != 65:
+        sys.exit(f"{model_dir}: unsupported, static vectors keyed on attr {v.attr}, not ORTH")
     keys = np.array(list(v.key2row.keys()), dtype=np.uint64)
     rows = np.array([v.key2row[k] for k in keys.tolist()], dtype=np.int32)
     o = np.argsort(keys)
@@ -92,7 +95,8 @@ for orth, toks in getattr(nlp.tokenizer, "rules", {}).items():
         special[orth] = t.get(NORM, t.get("NORM"))
 mv = ner.moves
 moves = [mv.get_class_name(i) for i in range(mv.n_moves)]
-json.dump({"format": 2, "arrays": idx, "attrs": attrs, "seeds": seeds, "moves": moves, "lex_norm_hashed": lex_norm, "base_norms": BASE_NORMS, "special_norms": special, "symbols": {k: v for k, v in IDS.items() if k}}, open(f"{out}/index.json", "w"), ensure_ascii=False)
+json.dump({"format": 3 if floret else 2, "arrays": idx, "attrs": attrs, "seeds": seeds, "moves": moves, "lex_norm_hashed": lex_norm, "base_norms": BASE_NORMS, "special_norms": special, "symbols": {k: v for k, v in IDS.items() if k}}
+          | ({"floret": floret} if floret else {}), open(f"{out}/index.json", "w"), ensure_ascii=False)
 print(json.dumps(idx), seeds, len(lex_norm), len(special))
 
 

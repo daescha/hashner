@@ -58,6 +58,43 @@ struct Index {
     base_norms: FxHashMap<String, String>,
     special_norms: FxHashMap<String, String>,
     symbols: FxHashMap<String, u64>,
+    #[serde(default)]
+    floret: Option<Floret>,
+}
+
+// spaCy's floret vectors: a word's vector is the mean of the rows its padded char n-grams hash to.
+#[derive(serde::Deserialize)]
+struct Floret {
+    minn: usize,
+    maxn: usize,
+    hash_count: usize,
+    hash_seed: u32,
+    bow: String,
+    eow: String,
+}
+
+impl Floret {
+    fn vector(&self, word: &str, table: &[f32], out: &mut [f32]) {
+        let key: Vec<char> = self.bow.chars().chain(word.chars()).chain(self.eow.chars()).collect();
+        let w = out.len();
+        let nr = table.len() / w;
+        let mut rows = vec![];
+        let grams = (self.minn..=self.maxn).flat_map(|n| (0..(key.len() + 1).saturating_sub(n)).map(move |s| (s, s + n)));
+        for (a, b) in std::iter::once((0, key.len())).chain(grams) {
+            let g: String = key[a..b].iter().collect();
+            rows.extend(
+                murmur3(g.as_bytes(), self.hash_seed)[..self.hash_count.min(4)]
+                    .iter()
+                    .map(|&h| h as usize % nr),
+            );
+        }
+        let scale = (1.0 / rows.len() as f64) as f32;
+        for r in rows {
+            for (o, x) in out.iter_mut().zip(&table[r * w..(r + 1) * w]) {
+                *o += x * scale;
+            }
+        }
+    }
 }
 
 fn one() -> u32 {
@@ -83,6 +120,7 @@ pub struct Model {
     base_norms: FxHashMap<String, String>,
     special: FxHashMap<String, String>,
     symbols: FxHashMap<String, u64>,
+    floret: Option<Floret>,
     moves: Vec<(u8, String)>,
     // Token width, maxout pieces, encoder window, vector width, hidden width, state width and state pieces.
     dims: [usize; 7],
@@ -137,15 +175,10 @@ fn maxout<const P: usize>(z: &[f32], b: &[f32], y: &mut [f32]) -> f32 {
     sum
 }
 
-fn murmur3(val: u64, seed: u32) -> [u32; 4] {
-    let mut h1 = val
-        .wrapping_mul(0x87c37b91114253d5)
-        .rotate_left(31)
-        .wrapping_mul(0x4cf5ad432745937f);
-    h1 ^= seed as u64 ^ 8;
-    let mut h2 = seed as u64 ^ 8;
-    h1 = h1.wrapping_add(h2);
-    h2 = h2.wrapping_add(h1);
+// MurmurHash3_x64_128, split into four little-endian u32 words as thinc's HashEmbed and floret use them.
+fn murmur3(data: &[u8], seed: u32) -> [u32; 4] {
+    const C1: u64 = 0x87c37b91114253d5;
+    const C2: u64 = 0x4cf5ad432745937f;
     let fmix = |mut h: u64| {
         h ^= h >> 33;
         h = h.wrapping_mul(0xff51afd7ed558ccd);
@@ -153,6 +186,27 @@ fn murmur3(val: u64, seed: u32) -> [u32; 4] {
         h = h.wrapping_mul(0xc4ceb9fe1a85ec53);
         h ^ h >> 33
     };
+    let (mut h1, mut h2) = (seed as u64, seed as u64);
+    let (blocks, tail) = data.as_chunks::<16>();
+    for b in blocks {
+        let k1 = u64::from_le_bytes(b[..8].try_into().unwrap());
+        let k2 = u64::from_le_bytes(b[8..].try_into().unwrap());
+        h1 ^= k1.wrapping_mul(C1).rotate_left(31).wrapping_mul(C2);
+        h1 = h1.rotate_left(27).wrapping_add(h2).wrapping_mul(5).wrapping_add(0x52dce729);
+        h2 ^= k2.wrapping_mul(C2).rotate_left(33).wrapping_mul(C1);
+        h2 = h2.rotate_left(31).wrapping_add(h1).wrapping_mul(5).wrapping_add(0x38495ab5);
+    }
+    let le = |b: &[u8]| b.iter().rev().fold(0u64, |a, &x| a << 8 | x as u64);
+    if tail.len() > 8 {
+        h2 ^= le(&tail[8..]).wrapping_mul(C2).rotate_left(33).wrapping_mul(C1);
+    }
+    if !tail.is_empty() {
+        h1 ^= le(&tail[..tail.len().min(8)]).wrapping_mul(C1).rotate_left(31).wrapping_mul(C2);
+    }
+    h1 ^= data.len() as u64;
+    h2 ^= data.len() as u64;
+    h1 = h1.wrapping_add(h2);
+    h2 = h2.wrapping_add(h1);
     h1 = fmix(h1);
     h2 = fmix(h2);
     h1 = h1.wrapping_add(h2);
@@ -209,8 +263,8 @@ impl Model {
         let p = path.display();
         let idx: Index =
             serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{p}: {e}"))?).map_err(|e| format!("{p}: {e}"))?;
-        if idx.format > 2 {
-            return Err(format!("{p}: format {} is newer than the supported format 2", idx.format).into());
+        if idx.format > 3 {
+            return Err(format!("{p}: format {} is newer than the supported format 3", idx.format).into());
         }
         let bad = |why: String| -> Error { format!("{}: unsupported model, {why}", dir.display()).into() };
         let shape = |n: &str| idx.arrays.get(n).map(Vec::as_slice).ok_or_else(|| bad(format!("{n} is missing")));
@@ -304,6 +358,7 @@ impl Model {
             base_norms: idx.base_norms,
             special: idx.special_norms,
             symbols: idx.symbols,
+            floret: idx.floret,
             moves,
             dims: [w, pieces, window, nv, nh, no, lp],
         })
@@ -386,18 +441,21 @@ impl Model {
                 };
                 let e = e.get::<f32>();
                 let rows = (e.len() / w) as u32;
-                for k in murmur3(self.hash(&fs), *seed) {
+                for k in murmur3(&self.hash(&fs).to_le_bytes(), *seed) {
                     let row = &e[(k % rows) as usize * w..][..w];
                     for (a, r) in xr[f * w..(f + 1) * w].iter_mut().zip(row) {
                         *a += r;
                     }
                 }
             }
-            if let Some([_, vecs, keys, rows]) = &self.vectors
-                && let Ok(i) = keys.get::<u64>().binary_search(&self.hash(tok))
-            {
-                let r = rows.get::<i32>()[i] as usize;
-                v[t * nv..(t + 1) * nv].copy_from_slice(&vecs.get::<f32>()[r * nv..(r + 1) * nv]);
+            if let Some([_, vecs, keys, rows]) = &self.vectors {
+                let out = &mut v[t * nv..(t + 1) * nv];
+                if let Some(f) = &self.floret {
+                    f.vector(tok, vecs.get(), out);
+                } else if let Ok(i) = keys.get::<u64>().binary_search(&self.hash(tok)) {
+                    let r = rows.get::<i32>()[i] as usize;
+                    out.copy_from_slice(&vecs.get::<f32>()[r * nv..(r + 1) * nv]);
+                }
             }
         }
         if let Some([static_w, ..]) = &self.vectors {
