@@ -12,7 +12,7 @@ publish = false
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
-hashner = { path = "..", version = "0.1.0", default-features = false }
+hashner = { path = "..", version = "0.2.0", default-features = false }
 serde_json = "1.0.154"
 sudachi = { git = "https://github.com/WorksApplications/sudachi.rs", tag = "v0.7.0" }
 
