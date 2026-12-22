@@ -1,0 +1,18 @@
+name: vulncheck
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+permissions:
+  contents: read
+jobs:
+  cargo-deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Consumers resolve the newest versions the ranges allow, so check those and not the committed lockfile.
+      - run: cargo update
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
